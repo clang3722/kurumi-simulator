@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0a1120">
+  <meta name="description" content="久留美模拟器 — 完全离线的股票市场模拟游戏：五档盘口撮合、多市场多模式、本地 12 模型预测、算法竞技场、新手引导与成长系统">
+  <title>久留美模拟器 · 离线股票市场模拟</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-theme="terminal" data-updown="red">
+  <div class="app-shell">
+    <!-- ===== 侧边栏 ===== -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-logo">久</div>
+        <div>
+          <div class="brand-name">久留美模拟器</div>
+          <div class="brand-sub">Kurumi Simulator · 离线炒股</div>
+        </div>
+      </div>
+      <div class="nav-title">世界</div>
+      <nav>
+        <button class="nav-item" data-nav="worlds"><span class="ico">🗂</span>世界管理 <span class="tag">切换/新建</span></button>
+      </nav>
+      <div class="nav-title">交易与市场</div>
+      <nav id="nav">
+        <button class="nav-item" data-nav="home"><span class="ico">🏠</span>首页</button>
+        <button class="nav-item" data-nav="market"><span class="ico">📈</span>行情</button>
+        <button class="nav-item" data-nav="trade"><span class="ico">💱</span>交易</button>
+        <button class="nav-item" data-nav="overview"><span class="ico">🌐</span>市场</button>
+      </nav>
+      <div class="nav-title">研究与策略</div>
+      <nav>
+        <button class="nav-item" data-nav="lab"><span class="ico">🧪</span>AI 实验室 <span class="tag">零Token</span></button>
+        <button class="nav-item" data-nav="arena"><span class="ico">⚔️</span>算法竞技场</button>
+      </nav>
+      <div class="nav-title">成长与设置</div>
+      <nav>
+        <button class="nav-item" data-nav="tasks"><span class="ico">🎯</span>成长任务</button>
+        <button class="nav-item" data-nav="settings"><span class="ico">⚙️</span>设置</button>
+      </nav>
+      <div class="sidebar-foot">
+        <button class="btn sm sb-switch" data-act="nav" data-nav="worlds">🗂 切换 / 新建世界</button>
+        <div class="sb-world" id="sb-world">
+          <div class="sb-world-name" id="sb-world-name">尚未载入世界</div>
+          <div class="sb-world-meta"><span id="sb-world-mode">—</span><span id="sb-world-day">D1</span></div>
+        </div>
+        <div class="sb-save"><span class="dot" id="sb-save-dot"></span><span id="sb-save-text">自动存档：每 10 秒</span></div>
+      </div>
+    </aside>
+    <div class="nav-mask" id="nav-mask"></div>
+
+    <!-- ===== 主区域 ===== -->
+    <div class="main">
+      <header class="topbar">
+        <button class="menu-btn" id="btn-menu" title="菜单">☰</button>
+        <div class="tb-title" id="tb-title">久留美模拟器</div>
+        <div class="tb-clock" id="tb-clock">D1 00:00</div>
+        <div class="tb-spacer"></div>
+        <div class="speed-group" id="speed-group" title="模拟速度（每个模拟周期 3 秒 @1x，最高 256x）">
+          <button class="speed-btn" data-speed="1" title="1x">1x</button>
+          <button class="speed-btn" data-speed="2" title="2x">2x</button>
+          <button class="speed-btn" data-speed="4" title="4x">4x</button>
+          <button class="speed-btn" data-speed="8" title="8x">8x</button>
+          <button class="speed-btn" data-speed="16" title="16x（自动切换 Worker 批量计算）">16x</button>
+          <button class="speed-btn" data-speed="32" title="32x">32x</button>
+          <button class="speed-btn" data-speed="64" title="64x">64x</button>
+          <button class="speed-btn" data-speed="128" title="128x">128x</button>
+          <button class="speed-btn" data-speed="256" title="256x 后台批量计算">256x</button>
+        </div>
+        <button class="icon-btn" id="btn-pause" title="暂停 / 继续（空格）">⏸</button>
+        <div class="tb-assets">
+          <div class="v" id="tb-assets-value">--</div>
+          <div class="p" id="tb-assets-pct">--</div>
+        </div>
+        <button class="icon-btn" id="btn-guide" title="新手引导（可跳过 / 可重看）">?</button>
+        <button class="icon-btn" id="btn-save" title="立即保存">💾</button>
+      </header>
+      <main class="view" id="view">
+        <div class="card">正在加载久留美模拟器…</div>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast-root"></div>
+  <div id="modal-root"></div>
+  <div id="guide-root"></div>
+
+  <!-- 按依赖顺序加载：无 ES Module，浏览器与 Worker / Node 共用同一套模块 -->
+  <script src="js/util.js"></script>
+  <script src="js/rng.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/clock.js"></script>
+  <script src="js/agents.js"></script>
+  <script src="js/events.js"></script>
+  <script src="js/orderbook.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/meta.js"></script>
+  <script src="js/play.js"></script>
+  <script src="js/guide.js"></script>
+  <script src="js/trade.js"></script>
+  <script src="js/predict.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/realdata.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/ui2.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

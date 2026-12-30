@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'studio.lanmay.kurumi'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "studio.lanmay.kurumi"
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'org.nanohttpd:nanohttpd:2.3.1'
+}
+
+// 每次构建前把项目根目录的网页资源同步进 assets/www
+def webRoot = rootProject.projectDir.parentFile
+def wwwDir = file("$projectDir/src/main/assets/www")
+tasks.register('syncWebAssets', Sync) {
+    from(webRoot) {
+        include 'index.html', 'manifest.json', 'sw.js', 'icon.svg'
+        include 'css/**', 'js/**'
+    }
+    into wwwDir
+}
+tasks.named('preBuild') {
+    dependsOn 'syncWebAssets'
+}
