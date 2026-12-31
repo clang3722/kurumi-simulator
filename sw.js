@@ -1,10 +1,10 @@
 /* sw.js — Service Worker：离线缓存静态资源（仅缓存同源应用壳，真实行情接口不缓存） */
-const CACHE = 'kurumi-v1.0.0';
+const CACHE = 'kurumi-v1.1.0';
 const ASSETS = [
   './', './index.html', './manifest.json', './icon.svg', './css/style.css',
   './js/util.js', './js/rng.js', './js/data.js', './js/clock.js', './js/agents.js',
   './js/events.js', './js/orderbook.js', './js/world.js', './js/meta.js', './js/play.js', './js/guide.js', './js/trade.js',
-  './js/predict.js', './js/engine.js', './js/realdata.js', './js/ai.js', './js/store.js',
+  './js/predict.js', './js/tools.js', './js/engine.js', './js/realdata.js', './js/ai.js', './js/store.js',
   './js/ui.js', './js/ui2.js', './js/app.js', './js/worker.js',
 ];
 

@@ -236,9 +236,9 @@
     const list = UI.state.worldList || [];
     const markets = [['CN', 'A股'], ['HK', '港股'], ['US', '美股'], ['MULTI', '多市场']];
     const modes = [
-      ['minimal', MS.MODES.minimal, ['按金额一键买卖', '0.03% 简化费率', '隐藏盘口与预测']],
-      ['standard', MS.MODES.standard, ['五档盘口 + 逐档撮合', '市价 / 限价委托', '指标 + 本地预测']],
-      ['realistic', MS.MODES.realistic, ['交易时段 / 集合竞价', '涨跌停 / 停牌 / T+1', '委托队列 / 跨日撤单 / 冲击']],
+      ['minimal', MS.MODES.minimal, ['单页：趋势图 + 买卖', '按金额成交 · 0.03% 费率', '无行情 / 盘口 / 预测页']],
+      ['standard', MS.MODES.standard, ['原极简玩法：按金额买卖', '0.03% 简化费率', '隐藏盘口 / 限价 / 预测']],
+      ['realistic', MS.MODES.realistic, ['五档盘口 + 市价 / 限价', '交易时段 / 集合竞价 / T+1', '涨跌停 / 停牌 / 跨日撤单 / 冲击']],
     ];
     const scopes = [['ALL', '全市场内置'], ['SECTOR', '按板块选择'], ['CUSTOM', '自选代码'], ['SYNC', '联网同步真实快照'], ['IMPORT', '导入历史数据']];
     const uni = MS.Data.universe(f.market);
@@ -314,7 +314,7 @@
         (f.snapshot ? '<span class="badge ok-bg">已解析 ' + f.snapshot.length + ' 只</span><button class="btn xs" data-act="wf-clear-snapshot">清除</button>' : '') + '</div>' +
         (f.syncMsg ? '<div class="tiny ' + (f.snapshot ? 'ok' : 'danger') + ' mt8">' + esc(f.syncMsg) + '</div>' : '') + '</div>';
     }
-    formHtml += '<div class="row mt12 between"><div class="tiny muted">规则说明：极简模式简化费用与操作；标准模式含五档盘口、限价单、滑点与手续费；极致拟真额外启用交易时段、集合竞价、涨跌停、停牌、T+1、当日有效委托与市场冲击。' + (f.scope === 'SYNC' || f.scope === 'IMPORT' ? '<br>当前数据来源：' + (f.snapshot ? esc(f.snapshotMeta ? f.snapshotMeta.label : '自定义快照') + '（' + f.snapshot.length + ' 只）' : '尚未成功获取快照 → 将使用内置离线快照') : '') + '</div>' +
+    formHtml += '<div class="row mt12 between"><div class="tiny muted">规则说明：极简模式为单页极简（趋势图 + 买卖 + 盈亏统计 + 股票列表，无行情/交易独立页）；标准模式沿用原极简玩法（按金额一键买卖、简化费率、隐藏盘口与预测）；极致拟真启用五档盘口、限价单、交易时段、集合竞价、涨跌停、停牌、T+1、当日有效委托与市场冲击。' + (f.scope === 'SYNC' || f.scope === 'IMPORT' ? '<br>当前数据来源：' + (f.snapshot ? esc(f.snapshotMeta ? f.snapshotMeta.label : '自定义快照') + '（' + f.snapshot.length + ' 只）' : '尚未成功获取快照 → 将使用内置离线快照') : '') + '</div>' +
       '<button class="btn primary" style="min-width:170px" data-act="world-create">' + (gate ? '创建并进入世界' : '创建并进入世界') + '</button></div></div>';
 
     // 当前世界操作（非首屏门）
@@ -391,6 +391,162 @@
     return html;
   };
 
+  /* ================= 页面：市场百科与小工具 ================= */
+  function toolsState() {
+    if (!UI.state.tools) {
+      UI.state.tools = {
+        cat: '全部', q: '', symbol: null,
+        pos: { capital: '100000', riskPct: '2', entry: '', stop: '' },
+        be: { buy: '', buyFee: '0.0003', sellFee: '0.0013' },
+        comp: { principal: '100000', rate: '0.08', periods: '10' },
+        dca: { amount: '1000', every: '5' },
+        grid: { lower: '', upper: '', grids: '10', capital: '100000' },
+      };
+    }
+    return UI.state.tools;
+  }
+  const toolNum = function (v) { const n = Number(v); return isFinite(n) ? n : 0; };
+  const toolInput = function (key, label, val, step) {
+    return '<div class="field"><label>' + esc(label) + '</label><input class="input" type="number" step="' + (step || 'any') + '" data-input="' + key + '" value="' + esc(val === undefined || val === null ? '' : String(val)) + '"></div>';
+  };
+
+  UI.renderTools = function (appObj) {
+    const w = appObj.world; if (!w) return H.emptyView();
+    const T = MS.Tools, st = toolsState();
+    const cat = st.cat || '全部';
+    const q = String(st.q || '').trim().toLowerCase();
+    const terms = T.TERMS.filter(function (it) {
+      if (cat !== '全部' && it.cat !== cat) return false;
+      if (q && it.t.toLowerCase().indexOf(q) < 0 && it.d.toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+
+    let html = '<div class="page-head"><div><h2>市场百科与小工具</h2><p>真实市场术语词典 + 扩展技术指标 + 风险统计 + 本地计算器（全部本地计算，零 Token、离线可用）。所有数值基于当前模拟世界，不是真实行情。</p></div>' +
+      '<span class="badge accent-bg">术语 ' + T.TERMS.length + ' 条</span></div>';
+
+    // 术语
+    html += '<div class="card" data-guide="tools"><div class="card-title">市场术语词典 <small>' + terms.length + ' / ' + T.TERMS.length + ' 条</small></div>' +
+      '<div class="row"><input class="input" style="max-width:260px" placeholder="搜索术语或关键词，如 PE / 止损 / 回撤" data-input="tools-q" value="' + esc(st.q || '') + '"></div>' +
+      '<div class="row mt8">' + T.TERM_CATS.map(function (c) { return '<button class="chip ' + (cat === c ? 'active' : '') + '" data-act="tools-cat" data-cat="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div>' +
+      '<div class="term-list mt12">' + (terms.length ? terms.map(function (it) {
+        return '<div class="term-item"><div class="ti-t"><b>' + esc(it.t) + '</b><span class="badge">' + esc(it.cat) + '</span></div><div class="ti-d">' + esc(it.d) + '</div></div>';
+      }).join('') : '<div class="muted small">没有匹配的术语，换个关键词试试。</div>') + '</div></div>';
+
+    // 当前股票选择
+    let sym = st.symbol;
+    if (!sym || !MS.World.getStock(w, sym)) sym = st.symbol = (UI.state.tradeSymbol && MS.World.getStock(w, UI.state.tradeSymbol)) ? UI.state.tradeSymbol : w.stocks[0].symbol;
+    const s = MS.World.getStock(w, sym);
+    const bars = s.history || [];
+    const closes = bars.map(function (b) { return b.c; });
+    const ex = T.extraIndicators(bars);
+    const rs = T.riskStats(closes, { periodsPerYear: 252, rf: 0.02 });
+    const val = T.valuation(w, s);
+
+    const kvRow = function (k, v, cl) { return '<div class="row between kv-line"><span class="muted small">' + k + '</span><span class="mono ' + (cl || '') + '" style="font-weight:700">' + v + '</span></div>'; };
+    const fmtN = function (v, d) { return (v === null || v === undefined || !isFinite(v)) ? '--' : Number(v).toFixed(d === undefined ? 2 : d); };
+
+    html += '<div class="section-title">当前股票指标与风险统计</div>' +
+      '<div class="card"><div class="row" style="margin-bottom:10px"><label class="small muted" style="width:70px">分析标的</label><select class="select" style="flex:1;min-width:180px" data-change="tools-symbol">' +
+      w.stocks.map(function (x) { return '<option value="' + esc(x.symbol) + '" ' + (x.symbol === sym ? 'selected' : '') + '>' + esc(x.name + ' (' + x.symbol + ') — ' + x.price.toFixed(2)) + '</option>'; }).join('') + '</select>' +
+      '<span class="badge">样本 ' + bars.length + ' 根 K 线</span></div>' +
+      '<div class="grid c3">' +
+      '<div><div class="card-title">扩展技术指标 <small>本地计算</small></div>' +
+      (ex.ok ? kvRow('KDJ (9,3,3)', fmtN(ex.kdj.k, 1) + ' / ' + fmtN(ex.kdj.d, 1) + ' / ' + fmtN(ex.kdj.j, 1), ex.kdj.k > 80 ? 'down' : ex.kdj.k < 20 ? 'up' : '') +
+        kvRow('ATR(14)', fmtN(ex.atr14, 3) + '（' + fmtN(ex.atrPct, 2) + '%）') +
+        kvRow('OBV 能量潮', U.fmtNum(ex.obv, 0)) +
+        kvRow('CCI(14)', fmtN(ex.cci14, 1), ex.cci14 > 100 ? 'down' : ex.cci14 < -100 ? 'up' : '') +
+        kvRow('WR(14)', fmtN(ex.wr14, 1), ex.wr14 > 80 ? 'up' : ex.wr14 < 20 ? 'down' : '') +
+        kvRow('BIAS 乖离率 6/12', fmtN(ex.bias6, 2) + '% / ' + fmtN(ex.bias12, 2) + '%') +
+        kvRow('DMI (+DI / −DI / ADX)', fmtN(ex.dmi.pdi, 1) + ' / ' + fmtN(ex.dmi.mdi, 1) + ' / ' + fmtN(ex.dmi.adx, 1)) +
+        kvRow('VWAP 成交量加权均价', fmtN(ex.vwap, 2)) +
+        kvRow('量比（5 / 20 根均量）', fmtN(ex.volRatio, 2)) +
+        kvRow('MA5 / MA10 / MA20', fmtN(ex.ma.ma5, 2) + ' / ' + fmtN(ex.ma.ma10, 2) + ' / ' + fmtN(ex.ma.ma20, 2)) +
+        kvRow('MA60', ex.ma.ma60 === null ? '--' : fmtN(ex.ma.ma60, 2))
+        : '<div class="muted small">历史数据不足，至少需要 15 根 K 线。</div>') + '</div>' +
+      '<div><div class="card-title">风险统计 <small>基于全部历史收盘价</small></div>' +
+      (rs ? kvRow('年化收益', U.fmtPct(rs.annRet), cls(rs.annRet)) +
+        kvRow('年化波动率', U.fmtPct(rs.annVol)) +
+        kvRow('夏普比率', fmtN(rs.sharpe, 2)) +
+        kvRow('索提诺比率', fmtN(rs.sortino, 2)) +
+        kvRow('卡玛比率', fmtN(rs.calmar, 2)) +
+        kvRow('最大回撤', U.fmtPct(-rs.maxDrawdown), 'down') +
+        kvRow('历史 VaR 95%', U.fmtPct(rs.var95), 'down') +
+        kvRow('历史 CVaR 95%', U.fmtPct(rs.cvar95), 'down') +
+        kvRow('偏度 / 超额峰度', fmtN(rs.skew, 2) + ' / ' + fmtN(rs.excessKurt, 2)) +
+        kvRow('上涨周期占比', U.fmtPct(rs.winRate))
+        : '<div class="muted small">历史样本不足（至少需要 12 个价格点）。</div>') + '</div>' +
+      '<div><div class="card-title">估值与交易参考 <small>模拟字段口径</small></div>' +
+      (val ? kvRow('现价 / 模拟公允值', fmtN(val.price, 2) + ' / ' + fmtN(val.fairValue, 2)) +
+        kvRow('偏离公允值', U.fmtPct(val.deviation), cls(-val.deviation)) +
+        kvRow('参考总市值', U.fmtMoney(val.marketCap, MS.MARKETS[w.market === 'MULTI' ? s.market : w.market].currency)) +
+        kvRow('参考股本', U.fmtNum(val.shares, 0) + ' 股') +
+        kvRow('年化波动率（模型）', U.fmtPct(val.annVol)) +
+        kvRow('Beta 参考', fmtN(val.beta, 2)) +
+        kvRow('流动性（日成交额参考）', U.fmtMoney(val.liquidity, MS.MARKETS[w.market === 'MULTI' ? s.market : w.market].currency)) +
+        kvRow('每手股数', U.fmtNum(MS.OrderBook.lotOf(w, s), 0) + ' 股') +
+        kvRow('当前模式', esc(MS.Data.modeOf(w).name))
+        : '<div class="muted small">暂无数据。</div>') + '</div>' +
+      '</div><div class="tiny muted mt8">口径说明：年化按 252 周期换算、无风险利率按 2% 简化；VaR/CVaR 为历史模拟法 95% 置信水平下的单周期损失。偏度 > 0 表示右偏（大涨尾部更长），超额峰度 > 0 表示肥尾。指标基于模拟历史生成，仅用于学习与练习。</div></div>';
+
+    // 小工具计算器（输入留空时采用与表单显示一致的现价默认值）
+    const posEntry = toolNum(st.pos.entry) || s.price, posStop = toolNum(st.pos.stop) || s.price * 0.92;
+    const beBuy = toolNum(st.be.buy) || s.price;
+    const gridLower = toolNum(st.grid.lower) || s.price * 0.8, gridUpper = toolNum(st.grid.upper) || s.price * 1.2;
+    const posRes = T.positionSize({ capital: toolNum(st.pos.capital), riskPct: toolNum(st.pos.riskPct), entry: posEntry, stop: posStop });
+    const beRes = T.breakEvenPrice({ buyPrice: beBuy, buyFeeRate: toolNum(st.be.buyFee), sellFeeRate: toolNum(st.be.sellFee) });
+    const compRes = T.compound({ principal: toolNum(st.comp.principal), rate: toolNum(st.comp.rate), periods: toolNum(st.comp.periods) });
+    const dcaRes = T.dca(closes, toolNum(st.dca.amount), toolNum(st.dca.every));
+    const gridRes = T.gridPlan({ lower: gridLower, upper: gridUpper, grids: toolNum(st.grid.grids), capital: toolNum(st.grid.capital) });
+    const out = function (r, okHtml, errText) {
+      if (r && r.ok) return '<div class="tool-out ok">' + okHtml + '</div>';
+      return '<div class="tool-out muted">' + esc((r && r.error) || errText || '填写参数后显示结果') + '</div>';
+    };
+
+    html += '<div class="section-title">本地小工具计算器</div><div class="grid c3">' +
+      // 仓位计算器
+      '<div class="card"><div class="card-title">仓位计算器 <small>按单笔风险比例反推股数</small></div>' +
+      '<div class="form-grid">' + toolInput('tools-pos-capital', '总资金', st.pos.capital, '1000') + toolInput('tools-pos-risk', '单笔最大亏损 %', st.pos.riskPct, '0.1') +
+      toolInput('tools-pos-entry', '入场价', st.pos.entry || posEntry.toFixed(2), '0.01') + toolInput('tools-pos-stop', '止损价', st.pos.stop || posStop.toFixed(2), '0.01') + '</div>' +
+      out(posRes, '<div>可买 <b>' + U.fmtNum(posRes.qty, 0) + '</b> 股 · 占用资金 <b>' + U.fmtMoney(posRes.positionValue, w.currency) + '</b>（' + U.fmtPct(posRes.usagePct) + '）</div>' +
+        '<div class="tiny">单笔风险 ' + U.fmtMoney(posRes.riskAmount, w.currency) + ' · 每股风险 ' + fmtN(posRes.perShareRisk, 2) + ' · 实际最大亏损 ' + U.fmtMoney(posRes.actualRisk, w.currency) + (posRes.capped ? '（资金不足已按可买上限截断）' : '') + '</div>', '填写有效的资金、风险比例、入场价与止损价') + '</div>' +
+      // 盈亏平衡
+      '<div class="card"><div class="card-title">盈亏平衡价 <small>计入买卖费率</small></div>' +
+      '<div class="form-grid">' + toolInput('tools-be-buy', '买入价', st.be.buy || beBuy.toFixed(2), '0.01') + toolInput('tools-be-buyfee', '买入费率（小数）', st.be.buyFee, '0.0001') + toolInput('tools-be-sellfee', '卖出费率（小数）', st.be.sellFee, '0.0001') + '</div>' +
+      out(beRes, '<div>卖出需高于 <b>' + fmtN(beRes.breakEven, 3) + '</b> 才回本，需上涨 <b>' + U.fmtPct(beRes.gainPct) + '</b></div><div class="tiny">合计费率 ' + (beRes.feeRate * 100).toFixed(3) + '% · A股参考：买入 0.0003、卖出 0.0013（佣金 0.03% + 过户费 + 印花税 0.05%）</div>', '请输入有效的买入价') + '</div>' +
+      // 复利
+      '<div class="card"><div class="card-title">复利计算器 <small>本金 × (1 + 收益率)^期数</small></div>' +
+      '<div class="form-grid">' + toolInput('tools-comp-principal', '本金', st.comp.principal, '1000') + toolInput('tools-comp-rate', '每期收益率（小数）', st.comp.rate, '0.01') + toolInput('tools-comp-periods', '期数', st.comp.periods, '1') + '</div>' +
+      out(compRes, '<div>期末资产 <b>' + U.fmtMoney(compRes.final, w.currency) + '</b>，盈利 <b class="' + cls(compRes.profit) + '">' + U.fmtMoney(compRes.profit, w.currency) + '</b></div><div class="tiny">资金倍数 ' + fmtN(compRes.multiple, 3) + ' 倍 · 复利效应来自收益再投入</div>', '请输入有效本金') + '</div>' +
+      // 定投对比
+      '<div class="card"><div class="card-title">定投对比回测 <small>' + esc(s.name) + ' · 历史 ' + closes.length + ' 根</small></div>' +
+      '<div class="form-grid">' + toolInput('tools-dca-amount', '每期投入', st.dca.amount, '100') + toolInput('tools-dca-every', '间隔 K 线数', st.dca.every, '1') + '</div>' +
+      out(dcaRes, '<div>定投收益 <b class="' + cls(dcaRes.ret) + '">' + U.fmtPct(dcaRes.ret) + '</b>（' + dcaRes.buys + ' 期，投入 ' + U.fmtMoney(dcaRes.invested, w.currency) + '）</div>' +
+        '<div class="tiny">一次性买入持有收益 <b class="' + cls(dcaRes.holdRet) + '">' + U.fmtPct(dcaRes.holdRet) + '</b> · 定投均价 ' + fmtN(dcaRes.avgCost, 2) + ' · 期末市值 ' + U.fmtMoney(dcaRes.finalValue, w.currency) + '</div><div class="tiny muted">未计手续费；仅用于比较投入节奏与波动摊薄效果。</div>', '样本不足或金额无效') + '</div>' +
+      // 网格计划
+      '<div class="card"><div class="card-title">网格计划 <small>区间等分挂单测算</small></div>' +
+      '<div class="form-grid">' + toolInput('tools-grid-lower', '价格下限', st.grid.lower || gridLower.toFixed(2), '0.01') + toolInput('tools-grid-upper', '价格上限', st.grid.upper || gridUpper.toFixed(2), '0.01') +
+      toolInput('tools-grid-grids', '网格数', st.grid.grids, '1') + toolInput('tools-grid-capital', '总资金', st.grid.capital, '1000') + '</div>' +
+      out(gridRes, '<div>每格投入 <b>' + U.fmtMoney(gridRes.perGrid, w.currency) + '</b> · 网格间距 <b>' + fmtN(gridRes.step, 3) + '</b>（' + U.fmtPct(gridRes.stepPct) + '）</div>' +
+        '<div class="tiny">各档买入参考占用 ' + U.fmtMoney(gridRes.totalCost, w.currency) + ' · 剩余 ' + U.fmtMoney(gridRes.leftover, w.currency) + ' · 共 ' + (gridRes.levels ? gridRes.levels.length : 0) + ' 个价位档</div><div class="tiny muted">简化模型：每格按固定资金买整股，未计手续费与单边趋势风险。</div>', '区间无效：上限需大于下限且下限大于 0') + '</div>' +
+      // 凯利公式（静态计算）
+      (function () {
+        return '<div class="card"><div class="card-title">凯利公式速算 <small>理论最优下注比例</small></div>' +
+          '<div class="form-grid">' + toolInput('tools-kelly-p', '胜率 %', (st.kelly && st.kelly.p) || '55', '1') + toolInput('tools-kelly-b', '盈亏比（盈利 / 亏损）', (st.kelly && st.kelly.b) || '1.5', '0.1') + '</div>' +
+          (function () {
+            const kr = T.kelly ? T.kelly({ winProb: toolNum((st.kelly && st.kelly.p) || '55') / 100, payoff: toolNum((st.kelly && st.kelly.b) || '1.5') }) : null;
+            return out(kr, '<div>凯利比例 <b>' + (kr.full * 100).toFixed(1) + '%</b> · 半凯利 <b>' + (kr.half * 100).toFixed(1) + '%</b></div><div class="tiny">' + esc(kr.note) + '</div>', '胜率需在 0~100% 且盈亏比需大于 0');
+          })() + '</div>';
+      })() +
+      '</div>';
+
+    html += '<div class="card mt12"><div class="card-title">术语与算法小抄</div><div class="small muted" style="line-height:1.9">' +
+      '· 趋势类指标（MA / EMA / MACD / DMI）回答“现在往哪走”；摆动类指标（RSI / KDJ / WR / CCI）回答“是不是涨跌过头了”；量能类指标（OBV / 量比 / VWAP）回答“有没有资金配合”。<br>' +
+      '· 风险统计看三件事：波动（年化波动率 / ATR）、回撤（最大回撤 / 卡玛）、尾部（VaR / CVaR / 偏度 / 峰度）。夏普看总波动，索提诺只看下跌波动。<br>' +
+      '· 仓位管理先定止损距离，再按“单笔最多亏总资金 X%”反推股数；凯利公式给出理论最优，实战一般用半凯利或更小。<br>' +
+      '· 回测要计手续费与滑点，避免未来函数与过拟合；本页所有指标与计算器都在本机实时计算，不上传数据。</div></div>';
+    return html;
+  };
+
   /* ================= 页面：设置 ================= */
   UI.renderSettings = function (appObj) {
     const w = appObj.world;
@@ -429,8 +585,8 @@
     html += '<div class="card mt12"><div class="card-title">新手引导</div><div class="small muted" style="line-height:1.9">第一次进入新世界会自动弹出分步引导，随时可以跳过；之后想重看，点顶栏「?」或下面的按钮。首页「今日指引」列出 7 个新手小目标，全部完成奖励 ' + MS.Guide.REWARD_XP + ' XP。</div>' +
       '<div class="row mt12"><button class="btn sm primary" data-act="guide-start">重看新手引导</button><button class="btn sm" data-act="nav" data-nav="home">回首页看今日指引</button></div></div>';
 
-    html += '<div class="card mt12"><div class="card-title">关于久留美模拟器 v1.0</div><div class="small muted" style="line-height:1.9">' +
-      '开源、完全离线的股票市场模拟游戏：ABM 多主体市场 + 五档盘口逐档撮合 + 12 个本地预测模型 + 算法竞技场 + 盘感挑战 + 打新申购 + 止损止盈条件单 + 成长系统。<br>' +
+    html += '<div class="card mt12"><div class="card-title">关于久留美模拟器 v1.1.0</div><div class="small muted" style="line-height:1.9">' +
+      '开源、完全离线的股票市场模拟游戏：ABM 多主体市场 + 极简 / 标准 / 拟真三模式 + 五档盘口逐档撮合 + 12 个本地预测模型 + 算法竞技场 + 市场百科与本地计算器 + 盘感挑战 + 打新申购 + 止损止盈条件单 + 成长系统。<br>' +
       '技术栈：原生 HTML / CSS / JavaScript，Canvas 高 DPI 图表，IndexedDB / localStorage，Service Worker / PWA，Web Worker；无后端、无需登录、不依赖外部 CDN。桌面浏览器、手机浏览器和 Android APK 均可离线游玩。<br>' +
       '许可：MIT License，可自由使用、修改、再分发（无需署名）。源码与 APK 见 GitHub 仓库。<br>' +
       '声明：内置行情为离线示例快照，虚拟行情完全由随机种子与本地引擎生成；联网同步与 AI 调用均为可选，失败会如实提示并回退本地。所有内容仅供学习娱乐，不构成投资建议。</div></div>';
@@ -443,6 +599,15 @@
     if (tab === 'home') {
       const cv = document.getElementById('home-idx');
       if (cv) UI.drawLines(cv, [{ data: w.index.history.map(function (p) { return { t: p.t, v: p.v }; }), color: cssVar('--accent'), fill: true }], { height: 90, zero: false, fmt: function (v) { return v.toFixed(0); } });
+      const mt = document.getElementById('mini-trend');
+      if (mt) {
+        const ms = MS.World.getStock(w, UI.state.tradeSymbol) || w.stocks[0];
+        if (ms) {
+          const closes = (ms.history || []).slice(-60).map(function (b) { return { t: b.t, v: b.c }; });
+          const up = H.chg(w, ms).pct >= 0;
+          UI.drawLines(mt, [{ data: closes, color: up ? cssVar('--up') : cssVar('--down'), width: 2, fill: true }], { height: 200, fmt: function (v) { return v.toFixed(2); } });
+        }
+      }
     }
     if (tab === 'detail') {
       const s = MS.World.getStock(w, UI.state.detailSymbol) || w.stocks[0];
@@ -574,7 +739,7 @@
     const mode = MS.Data.modeOf(w);
     const lot = MS.OrderBook.lotOf(w, s);
     const st = MS.Trade.stockState(w, s);
-    if (w.mode === 'minimal') {
+    if (mode.byAmount) {
       if (UI.state.tradeSide === 'buy') {
         const px = UI.state.tradeType === 'limit' ? (Number(UI.state.limit) || s.price) : s.price * 1.004;
         UI.state.amount = String(Math.floor(w.player.cash * f / Math.max(0.01, px)));
@@ -669,7 +834,7 @@
     if (!s) { UI.toast('请选择股票', 'err'); return; }
     const side = ds.side || UI.state.tradeSide;
     let res;
-    if (w.mode === 'minimal') {
+    if (MS.Data.modeOf(w).byAmount) {
       res = appObj.tradeEngine.placeByAmount(s.symbol, side, UI.state.amount);
     } else {
       const type = MS.Data.modeOf(w).limit ? UI.state.tradeType : 'market';
@@ -685,7 +850,7 @@
     } else {
       UI.state.tradeResult = { ok: true, msg: (side === 'buy' ? '买入成功' : '卖出成功') + '：' + U.fmtNum(res.qty, 0) + ' 股，均价 ' + Number(res.price).toFixed(2) + '，金额 ' + U.fmtMoney(res.value, w.currency) + '，手续费 ' + U.fmtNum(res.fee, 2) + (res.fills && res.fills.length > 1 ? '（分 ' + res.fills.length + ' 档成交）' : '') };
       UI.toast((side === 'buy' ? '买入成功' : '卖出成功') + ' ' + U.fmtNum(res.qty, 0) + ' 股 @ ' + Number(res.price).toFixed(2), 'ok');
-      UI.state.qty = ''; if (w.mode === 'minimal') UI.state.amount = '';
+      UI.state.qty = ''; if (MS.Data.modeOf(w).byAmount) UI.state.amount = '';
     }
     UI.refresh(true);
   };
@@ -695,6 +860,54 @@
     if (r.ok) UI.toast('已撤单，冻结资金/股份已释放', 'ok'); else UI.toast('撤单失败：' + r.error, 'err');
     UI.refresh(true);
   };
+
+  /* ================= 动作：百科小工具 / 极简单页 / 常驻动态条 ================= */
+  A['tools-cat'] = function (ds) { toolsState().cat = ds.cat || '全部'; UI.refresh(true); };
+  A['mini-select'] = function (ds) {
+    if (!ds.symbol) return;
+    UI.state.tradeSymbol = ds.symbol; UI.state.tradeResult = null; UI.state.detailSymbol = ds.symbol;
+    UI.refresh(true);
+    const v = document.getElementById('view'); if (v) v.scrollTop = 0;
+  };
+  A['mini-sell-all'] = async function (ds) {
+    const appObj = MS.app, w = world(); if (!w || !ds.symbol) return;
+    await appObj.drain();
+    const s = MS.World.getStock(w, ds.symbol); if (!s) return;
+    const r = appObj.tradeEngine.placeByAmount(s.symbol, 'sell', 1e15);
+    if (!r.ok) { UI.state.tradeResult = { ok: false, msg: '卖出失败：' + r.error }; UI.toast('卖出失败：' + r.error, 'err'); }
+    else {
+      UI.state.tradeResult = { ok: true, msg: '卖出成功：' + U.fmtNum(r.qty, 0) + ' 股，均价 ' + Number(r.price).toFixed(2) + '，金额 ' + U.fmtMoney(r.value, w.currency) + '，手续费 ' + U.fmtNum(r.fee, 2) };
+      UI.toast('已全部卖出 ' + s.name + ' ' + U.fmtNum(r.qty, 0) + ' 股 @ ' + Number(r.price).toFixed(2), 'ok');
+    }
+    UI.refresh(true);
+  };
+  A['ticker-more'] = function () {
+    const appObj = MS.app, w = world(); if (!w) return;
+    if (MS.Data.modeOf(w).singlePage) return;
+    if (appObj.tab !== 'home') appObj.setTab('home');
+    setTimeout(function () {
+      const el = document.querySelector('.news-list');
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  };
+  (function () {
+    [['pos', ['capital', 'riskPct', 'entry', 'stop']],
+     ['be', ['buy', 'buyFee', 'sellFee']],
+     ['comp', ['principal', 'rate', 'periods']],
+     ['dca', ['amount', 'every']],
+     ['grid', ['lower', 'upper', 'grids', 'capital']],
+     ['kelly', ['p', 'b']]].forEach(function (grp) {
+      grp[1].forEach(function (field) {
+        I['tools-' + grp[0] + '-' + field] = function (el) {
+          const st = toolsState();
+          st[grp[0]] = st[grp[0]] || {};
+          st[grp[0]][field] = el.value;
+          UI.refresh(true);
+        };
+      });
+    });
+    UI.inputs['tools-q'] = function (el) { toolsState().q = el.value; UI.refresh(true); };
+  })();
 
   /* ================= 动作：AI 实验室 ================= */
   function saveAIConfig() {
@@ -1082,6 +1295,7 @@
   const C = (UI.changes = UI.changes || {});
   C['mkt-sector'] = function (el) { UI.state.listFilter.sector = el.value; UI.refresh(true); el.blur(); };
   C['guess-symbol'] = function (el) { UI.state.guessSymbol = el.value; };
+  C['tools-symbol'] = function (el) { toolsState().symbol = el.value; UI.refresh(true); el.blur(); };
   C['trade-symbol'] = function (el) { UI.state.tradeSymbol = el.value; UI.state.tradeResult = null; UI.state.qty = ''; UI.state.amount = ''; UI.state.limit = ''; UI.refresh(true); el.blur(); };
   C['arena-symbol'] = function (el) { UI.state.arena.symbol = el.value; UI.state.arena.result = null; UI.state.arena.arenaRes = null; UI.state.arena.mcRes = null; UI.refresh(true); el.blur(); };
   C['ai-enabled'] = function (el) { MS.AI.ensureCfg().enabled = el.checked; saveAIConfig(); UI.toast(el.checked ? 'AI 总开关已开启（仅对勾选功能调用远端/本地）' : 'AI 总开关已关闭（零 Token）', 'ok'); UI.refresh(true); };

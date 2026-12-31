@@ -7,7 +7,7 @@
   function calcFee(world, stock, side, value) {
     value = Math.max(0, value);
     if (!value) return 0;
-    if (world.mode === 'minimal') return Math.round(Math.max(0.01, value * 0.0003) * 100) / 100;
+    if (MS.Data.modeOf(world).feeSimplified) return Math.round(Math.max(0.01, value * 0.0003) * 100) / 100;
     const r = MS.Data.rulesFor(world, stock);
     const f = r.fee, mk = r.key;
     let fee = 0;
@@ -141,6 +141,7 @@
     placeByAmount(symbol, side, amount) {
       const w = this.world, stock = this.getStock(symbol);
       if (!stock) return { ok: false, error: '未知标的' };
+      if (!MS.Data.modeOf(w).byAmount) return { ok: false, error: '当前模式请使用市价 / 限价委托' };
       amount = Number(amount);
       if (!isFinite(amount) || amount <= 0) return { ok: false, error: '请输入有效金额' };
       const st = stockState(w, stock);

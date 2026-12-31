@@ -6,6 +6,7 @@
   const STORE = 'worlds';
   const LS_KEY = 'marketsim-v2:worlds';
   const LS_CURRENT = 'marketsim-v2:current';
+  const LS_MIRROR = 'marketsim-v2:latest'; // 当前世界同步镜像（防 IndexedDB 异步事务在进程被杀时丢失）
 
   let backend = 'idb';
   let dbPromise = null;
@@ -70,9 +71,47 @@
     };
   }
 
+  /* 同步写入当前世界镜像到 localStorage：即使 IndexedDB 异步事务未落盘就被杀进程，也能恢复最新进度。
+     少量多次、单世界不超过 ~4MB；写失败（配额/隐私模式/Node 环境）静默忽略。 */
+  function mirrorSync(world) {
+    if (!world || !world.id) return false;
+    try {
+      if (typeof localStorage === 'undefined') return false;
+      const payload = MS.World.serialize(world);
+      payload.updatedAt = Date.now();
+      payload._summary = summaryOf(world);
+      const body = JSON.stringify(payload);
+      if (body.length > 4 * 1024 * 1024) return false;
+      localStorage.setItem(LS_MIRROR, body);
+      localStorage.setItem(LS_CURRENT, world.id);
+      return true;
+    } catch (e) { return false; }
+  }
+  function readMirror(id) {
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      const raw = localStorage.getItem(LS_MIRROR);
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      if (!p || !p.id) return null;
+      if (id && p.id !== id) return null;
+      return p;
+    } catch (e) { return null; }
+  }
+  function clearMirror(id) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      if (!id) { localStorage.removeItem(LS_MIRROR); return; }
+      const m = readMirror();
+      if (m && m.id === id) localStorage.removeItem(LS_MIRROR);
+    } catch (e) { /* ignore */ }
+  }
+
   async function save(world) {
     if (!world || !world.id) return { ok: false, error: '世界对象无效' };
     world.updatedAt = Date.now();
+    // 先同步写一份 localStorage 镜像（在第一个 await 之前完成），保证切后台/杀进程也不丢最新进度
+    mirrorSync(world);
     const payload = MS.World.serialize(world);
     payload.updatedAt = world.updatedAt;
     payload._summary = summaryOf(world);
@@ -102,22 +141,29 @@
 
   async function list() {
     try {
+      let rows = [];
       if (backend === 'idb') {
         const store = await idbTx('readonly');
         if (store) {
           const all = await reqP(store.getAll());
-          return (all || []).map(function (p) {
-            return p._summary || summaryOf(p);
-          }).sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+          rows = (all || []).map(function (p) { return p._summary || summaryOf(p); });
         }
-      }
-      if (backend === 'local') {
+      } else if (backend === 'local') {
         const all = lsAll();
-        return Object.keys(all).map(function (k) { return all[k]._summary || summaryOf(all[k]); })
-          .sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+        rows = Object.keys(all).map(function (k) { return all[k]._summary || summaryOf(all[k]); });
+      } else {
+        const all = memAll();
+        rows = Object.keys(all).map(function (k) { return all[k]._summary || summaryOf(all[k]); });
       }
-      const all = memAll();
-      return Object.keys(all).map(function (k) { return all[k]._summary || summaryOf(all[k]); });
+      // 合并同步镜像：IndexedDB 尚未落盘或为空时，仍能在列表中看到最近的世界
+      const m = readMirror();
+      if (m) {
+        const ms = m._summary || summaryOf(m);
+        const idx = rows.findIndex(function (r) { return r.id === ms.id; });
+        if (idx < 0) rows.push(ms);
+        else if ((ms.updatedAt || 0) > (rows[idx].updatedAt || 0)) rows[idx] = ms;
+      }
+      return rows.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
     } catch (e) { return []; }
   }
 
@@ -129,6 +175,11 @@
         if (store) payload = await reqP(store.get(id));
       } else if (backend === 'local') payload = lsAll()[id] || null;
       else payload = memAll()[id] || null;
+      // 读取失败或主存落后时用同步镜像（进程被杀前最后一次同步写入）兜底
+      if (backend !== 'memory') {
+        const m = readMirror(id);
+        if (m && (!payload || (m.updatedAt || 0) > (payload.updatedAt || 0))) payload = m;
+      }
       if (!payload) return { ok: false, error: '存档不存在' };
       const w = MS.World.revive(payload);
       if (!w) return { ok: false, error: '存档损坏或格式不兼容' };
@@ -139,6 +190,7 @@
 
   async function remove(id) {
     try {
+      clearMirror(id);
       if (backend === 'idb') {
         const store = await idbTx('readwrite');
         if (store) { await reqP(store.delete(id)); return { ok: true }; }
@@ -150,6 +202,7 @@
 
   async function clearAll() {
     try {
+      clearMirror();
       if (backend === 'idb') {
         const store = await idbTx('readwrite');
         if (store) { await reqP(store.clear()); return { ok: true }; }
@@ -170,6 +223,6 @@
   }
   async function ensureIdb() { await openDB(); return backendName(); }
 
-  MS.Store = { save, list, load, remove, clearAll, setCurrent, getCurrent, backendName, ensureIdb, summaryOf };
+  MS.Store = { save, list, load, remove, clearAll, setCurrent, getCurrent, backendName, ensureIdb, summaryOf, mirrorSync, readMirror };
 })(typeof window !== 'undefined' ? window : (typeof self !== 'undefined' ? self : globalThis));
 if (typeof module !== 'undefined' && module.exports) module.exports = (typeof window !== 'undefined' ? window : globalThis).MS;

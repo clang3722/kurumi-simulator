@@ -22,12 +22,15 @@
   };
 
   const MODES = {
-    minimal: { id: 'minimal', name: '极简模式', short: '极简', desc: '简化行情与交易操作：一键按金额买卖，隐藏盘口与复杂指标。',
-      orderbook: false, indicators: false, prediction: false, limit: false, factors: false, domainRules: false },
-    standard: { id: 'standard', name: '标准模式', short: '标准', desc: '兼顾拟真与难度：市价/限价委托、五档盘口、滑点、手续费、指标与预测。',
-      orderbook: true, indicators: true, prediction: true, limit: true, factors: true, domainRules: false },
-    realistic: { id: 'realistic', name: '极致拟真模式', short: '拟真', desc: '完整交易制度：交易时段、T+1、涨跌停、停牌、集合竞价、当日有效委托与市场冲击。',
-      orderbook: true, indicators: true, prediction: true, limit: true, factors: true, domainRules: true },
+    minimal: { id: 'minimal', name: '极简模式', short: '极简', desc: '单页极简：顶部趋势图 + 一键按金额买卖 + 盈亏统计 + 股票列表，没有行情/盘口/预测等复杂页面；仍保留 AI 实验室与本地算法工具入口。',
+      orderbook: false, indicators: false, prediction: false, limit: false, factors: false, domainRules: false,
+      feeSimplified: true, byAmount: true, singlePage: true, ticker: false },
+    standard: { id: 'standard', name: '标准模式', short: '标准', desc: '原极简玩法：按金额一键买卖、0.03% 简化费率，隐藏盘口、限价委托、指标与预测，保留行情/交易等完整页面。',
+      orderbook: false, indicators: false, prediction: false, limit: false, factors: false, domainRules: false,
+      feeSimplified: true, byAmount: true, singlePage: false, ticker: true },
+    realistic: { id: 'realistic', name: '极致拟真模式', short: '拟真', desc: '完整交易制度：五档盘口、市价/限价委托、交易时段、T+1、涨跌停、停牌、集合竞价、当日有效委托与市场冲击。',
+      orderbook: true, indicators: true, prediction: true, limit: true, factors: true, domainRules: true,
+      feeSimplified: false, byAmount: false, singlePage: false, ticker: true },
   };
 
   /* [symbol, name, sector, basePrice, annualVol, beta, liquidity(日成交额估算), halfSpreadBps] */

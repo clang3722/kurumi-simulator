@@ -315,9 +315,120 @@
   }
   UI.stockRow = stockRow;
 
+  /* ============ 页面：极简单页首页 ============ */
+  /* 极简模式：顶部趋势图 → 图下交易（仅买卖 + 盈亏统计）→ 下方多只股票可选；仍保留 AI / 算法 / 百科工具入口 */
+  function renderMinimalHome(app) {
+    const w = app.world;
+    const p = w.player;
+    const mode = MS.Data.modeOf(w);
+    const total = MS.World.totalValue(w);
+    const holdVal = MS.World.holdingsValue(w);
+    const init = p.initialCapital || 1;
+    const totalRet = total - init;
+    const posKeys = Object.keys(p.positions).filter(function (k) { return p.positions[k].qty > 0; });
+    let sym = UI.state.tradeSymbol;
+    if (!sym || !MS.World.getStock(w, sym)) sym = UI.state.tradeSymbol = w.stocks[0].symbol;
+    const s = MS.World.getStock(w, sym);
+    const c = chg(w, s);
+    const bars = s.history || [];
+    const closes = bars.slice(-60).map(function (b) { return b.c; });
+    const pos = p.positions[s.symbol];
+    const sellable = MS.Trade.sellableQty(w, s);
+    const clock = MS.Clock.clockOf(w.tick, w);
+    const lv = MS.Game.levelOf(w.meta.xp);
+    const res = UI.state.tradeResult;
+    const amount = Math.max(0, Number(UI.state.amount) || 0);
+    const estQty = s.price > 0 ? Math.floor(amount / s.price) : 0;
+    const estValue = estQty * s.price;
+    const estFee = MS.Trade.calcFee(w, s, 'buy', estValue);
+    const idx = w.index, idxH = idx.history || [];
+    const idxPrev = idxH.length > 1 ? idxH[idxH.length - 2].v : idx.value;
+    const idxChg = idxPrev ? (idx.value - idxPrev) / idxPrev : 0;
+
+    let posMini = '<span class="muted">当前未持有 ' + esc(s.name) + '</span>';
+    if (pos && pos.qty > 0) {
+      const mv = pos.qty * s.price, pl = mv - pos.avgCost * pos.qty, plPct = pos.avgCost ? s.price / pos.avgCost - 1 : 0;
+      posMini = '<span>持仓 <b>' + U.fmtNum(pos.qty, 0) + '</b> 股</span><span>可卖 <b>' + U.fmtNum(sellable, 0) + '</b></span><span>成本 <b>' + pos.avgCost.toFixed(2) + '</b></span>' +
+        '<span class="' + cls(pl) + '">浮盈 <b>' + (pl >= 0 ? '+' : '') + U.fmtMoney(pl, w.currency) + '（' + U.fmtPct(plPct) + '）</b></span>';
+    }
+
+    let html = '<div class="page-head"><div><h2>极简交易</h2><p>' + esc(w.name) + ' · ' + esc(MS.MARKETS[w.market].name) + ' · 极简单页 · ' + MS.Clock.fmtDate(w.tick) + '（' + clock.hhmm + '）</p></div>' +
+      '<div class="row"><span class="badge accent-bg">Lv.' + lv + ' · ' + MS.Game.levelTitle(lv) + '</span><span class="badge ' + (app.paused ? 'warn-bg' : 'ok-bg') + '">' + (app.paused ? '已暂停' : '运行中 ' + (app.speed || 1) + 'x') + '</span></div></div>';
+
+    // 1) 顶部趋势图
+    html += '<div class="card tight mini-top" data-guide="stats"><div class="row between mini-quote-row">' +
+      '<div><div class="mini-name">' + esc(s.name) + ' <span class="muted mono" style="font-weight:500;font-size:13px">' + esc(s.symbol) + '</span> <span class="badge">' + esc(s.sector) + '</span>' + (pos && pos.qty > 0 ? ' <span class="badge accent-bg">持仓</span>' : '') + '</div>' +
+      '<div class="mini-price"><span class="big ' + cls(c.pct) + '">' + s.price.toFixed(2) + '</span> <span class="chg ' + cls(c.pct) + '">' + (c.abs >= 0 ? '+' : '') + c.abs.toFixed(2) + ' (' + U.fmtPct(c.pct) + ')</span></div></div>' +
+      '<div class="mini-idx tiny muted">指数 <b>' + idx.value.toFixed(2) + '</b> <span class="' + cls(idxChg) + '">' + U.fmtPct(idxChg) + '</span> · 昨收 ' + (s.prevClose || s.initialPrice).toFixed(2) + ' · 股本参考市值 ' + money(s.price * (s.shares || 0), w) + '</div></div>' +
+      '<div class="chart-box mt8" style="border:0;background:transparent"><canvas id="mini-trend" style="width:100%;height:200px"></canvas></div>' +
+      '<div class="tiny muted">收盘价走势 · 最近 ' + closes.length + ' 根 K 线（每根 ' + (w.barInterval || 10) + ' tick）· 点击下方股票可切换</div></div>';
+
+    // 盈亏统计
+    html += '<div class="grid c4 mt12">' +
+      statCard('总资产', money(total, w), '初始 ' + money(init, w) + ' · 收益率 ' + U.fmtPct(totalRet / init), totalRet >= 0 ? 'up' : 'down') +
+      statCard('可用现金', money(p.cash, w), '冻结 ' + money(p.frozenCash || 0, w)) +
+      statCard('持仓市值', money(holdVal, w), posKeys.length + ' 只持仓 · 浮动盈亏随行情变动') +
+      statCard('已实现盈亏', (p.realizedPnl >= 0 ? '+' : '') + money(p.realizedPnl, w), '累计手续费 ' + money(p.fees, w), p.realizedPnl >= 0 ? 'up' : 'down') +
+      '</div>';
+
+    // 2) 图下交易：仅买入 / 卖出
+    html += '<div class="card mt12" data-guide="trade"><div class="card-title">交易 · ' + esc(s.name) + ' <small>按金额一键成交 · 简化费率 0.03% · 极简单页采购</small></div>' +
+      '<div class="row between" style="align-items:flex-end;margin-bottom:8px"><div class="trade-quote"><span class="big ' + cls(c.pct) + '">' + s.price.toFixed(2) + '</span><span class="chg ' + cls(c.pct) + '">' + U.fmtPct(c.pct) + '</span><span class="badge">昨收 ' + (s.prevClose || s.initialPrice).toFixed(2) + '</span></div>' +
+      '<div class="mini-pos-mini">' + posMini + '</div></div>' +
+      '<div class="row"><div class="field" style="flex:1"><label>金额（' + esc(MS.MARKETS[w.market].symbol) + '）</label><input class="input" type="number" min="0" step="1" placeholder="输入金额，例如 5000" data-input="trade-amount" value="' + esc(UI.state.amount) + '"></div></div>' +
+      '<div class="row mt8"><span class="tiny muted">快捷：</span>' + [[1000, '1千'], [5000, '5千'], [10000, '1万'], [50000, '5万']].map(function (x) { return '<button class="chip" data-act="trade-amount-set" data-amount="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
+      '<button class="chip" data-act="trade-amount-set" data-amount="all">全部现金</button></div>' +
+      '<div class="trade-est"><div class="te"><div class="k">预估股数</div><div class="v">' + U.fmtNum(estQty, 0) + ' 股</div></div><div class="te"><div class="k">预估金额</div><div class="v">' + money(estValue, w) + '</div></div><div class="te"><div class="k">预估手续费（0.03%）</div><div class="v">' + money(estFee, w) + '</div></div></div>' +
+      '<div class="row mt12"><button class="btn buy mini-buy" style="flex:1" data-act="trade-submit" data-side="buy">买入</button><button class="btn sell mini-sell" style="flex:1" data-act="trade-submit" data-side="sell">卖出</button></div>' +
+      (res ? '<div class="mt8 ' + (res.ok ? 'ok' : 'danger') + '" style="font-size:13px;font-weight:600">' + esc(res.msg) + '</div>' : '') +
+      '<div class="tiny muted mt8">按金额以市价成交，系统自动取整为整数股；卖出按金额卖出可卖持仓（金额大于等于可卖市值时全部卖出）。</div></div>';
+
+    // 持仓（简表）
+    if (posKeys.length) {
+      html += '<div class="card mt12" data-guide="positions"><div class="card-title">我的持仓 <small>' + posKeys.length + ' 只 · 点击股票切换</small></div><div class="table-wrap"><table class="tbl"><thead><tr><th>股票</th><th>持仓</th><th>成本</th><th>现价</th><th>浮动盈亏</th><th>操作</th></tr></thead><tbody>' +
+        posKeys.map(function (k) {
+          const pk = w.player.positions[k], ss = MS.World.getStock(w, k);
+          if (!ss || pk.qty <= 0) return '';
+          const val = pk.qty * ss.price, pl = val - pk.avgCost * pk.qty, plPct = pk.avgCost ? ss.price / pk.avgCost - 1 : 0;
+          return '<tr class="clickable ' + (k === s.symbol ? 'row-on' : '') + '" data-act="mini-select" data-symbol="' + esc(k) + '"><td><b>' + esc(ss.name) + '</b><div class="tiny muted">' + esc(k) + '</div></td><td>' + U.fmtNum(pk.qty, 0) + '</td><td>' + pk.avgCost.toFixed(2) + '</td><td>' + ss.price.toFixed(2) + '</td>' +
+            '<td class="' + cls(pl) + '">' + (pl >= 0 ? '+' : '') + U.fmtMoney(pl, w.currency) + ' <span class="tiny">(' + U.fmtPct(plPct) + ')</span></td>' +
+            '<td><button class="btn xs sell" data-act="mini-sell-all" data-symbol="' + esc(k) + '">全部卖出</button></td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    }
+
+    // 3) 下方多只股票可选
+    const sorted = w.stocks.slice().sort(function (a, b) { return Math.abs(chg(w, b).pct) - Math.abs(chg(w, a).pct); });
+    html += '<div class="card mt12"><div class="card-title">选择股票 <small>共 ' + w.stocks.length + ' 只 · 按涨跌幅绝对值排序 · 点击切换上方趋势图与交易</small></div>' +
+      '<div class="mini-list">' + sorted.map(function (x) {
+        const xc = chg(w, x);
+        const xp = w.player.positions[x.symbol];
+        return '<button class="mini-row ' + (x.symbol === s.symbol ? 'on' : '') + '" data-act="mini-select" data-symbol="' + esc(x.symbol) + '">' +
+          '<span class="mr-name">' + esc(x.name) + '<i>' + esc(x.symbol) + '</i></span>' +
+          '<span class="mr-px mono ' + cls(xc.pct) + '">' + x.price.toFixed(2) + '</span>' +
+          '<span class="mr-pct mono ' + cls(xc.pct) + '">' + U.fmtPct(xc.pct) + '</span>' +
+          (xp && xp.qty > 0 ? '<span class="badge accent-bg">持</span>' : '<span class="mr-dot"></span>') +
+          '</button>';
+      }).join('') + '</div></div>';
+
+    // 保留入口：AI / 本地算法 / 百科工具 / 任务 / 世界
+    html += '<div class="card mt12"><div class="card-title">研究与工具 <small>极简也能用</small></div><div class="grid c3">' +
+      '<button class="btn" data-act="nav" data-nav="lab">🧪 AI 实验室（零 Token）</button>' +
+      '<button class="btn" data-act="nav" data-nav="arena">⚔️ 本地算法 / 回测</button>' +
+      '<button class="btn" data-act="nav" data-nav="tools">📚 市场百科与小工具</button>' +
+      '<button class="btn" data-act="nav" data-nav="tasks">🎯 成长任务</button>' +
+      '<button class="btn" data-act="nav" data-nav="settings">⚙️ 设置</button>' +
+      '<button class="btn" data-act="nav" data-nav="worlds">🗂 世界管理</button></div></div>';
+
+    // 小挑战（盘感 / 打新）保留在底部，兼容今日指引
+    html += '<div class="grid c2 mt12" data-guide="play">' + guessCard(w) + ipoCard(w) + '</div>';
+    html += guideCard(w);
+    return html;
+  }
+
   /* ============ 页面：首页 ============ */
   UI.renderHome = function (app) {
     const w = app.world; if (!w) return emptyView();
+    if (MS.Data.modeOf(w).singlePage) return renderMinimalHome(app);
     const p = w.player;
     const total = MS.World.totalValue(w);
     const holdVal = MS.World.holdingsValue(w);
@@ -624,8 +735,8 @@
       '<div class="chart-legend"><span><i style="background:' + cssVar('--up') + '"></i>上涨</span><span><i style="background:' + cssVar('--down') + '"></i>下跌</span><span><i style="background:' + cssVar('--warn') + '"></i>MA5</span><span><i style="background:' + cssVar('--accent2') + '"></i>MA20</span><span>每根 K 线 = ' + (w.barInterval || 10) + ' tick</span></div></div>';
 
     // 技术指标
-    html += '<div class="card"><div class="card-title">技术指标 <small>' + (mode.indicators ? '本地计算' : '极简模式已隐藏指标') + '</small></div>';
-    if (!mode.indicators) html += '<div class="muted small">当前为极简模式，指标面板已简化。可在世界管理中新开标准/拟真世界查看完整指标。</div>';
+    html += '<div class="card"><div class="card-title">技术指标 <small>' + (mode.indicators ? '本地计算' : '当前模式已隐藏指标') + '</small></div>';
+    if (!mode.indicators) html += '<div class="muted small">当前模式隐藏技术指标面板。可在世界管理中新开「拟真模式」世界查看完整指标、盘口与预测。</div>';
     else if (!ind) html += '<div class="muted small">历史数据不足（需 ≥ 26 根 K 线）。</div>';
     else {
       const kv = function (k, v, cl) { return '<div class="row between" style="padding:5px 0;border-bottom:1px dashed var(--border)"><span class="muted small">' + k + '</span><span class="mono ' + (cl || '') + '" style="font-weight:700">' + v + '</span></div>'; };
@@ -658,7 +769,7 @@
         '<div class="book-col bids"><div class="book-head"><span>买盘</span><span>数量</span></div>' + book.bids.map(function (lv, i) { return lvl('bid', lv, i); }).join('') + '</div></div>' +
         '<div class="book-spread">买卖价差 ' + book.spread.toFixed(2) + '（' + (book.spread / s.price * 10000).toFixed(0) + ' bp） · 市价单按盘口逐档撮合</div></div>';
     } else {
-      html += '<div class="card"><div class="card-title">盘口</div><div class="muted small">极简模式下隐藏五档盘口，市价单按当前价附近成交。</div></div>';
+      html += '<div class="card"><div class="card-title">盘口</div><div class="muted small">当前模式隐藏五档盘口，市价单按盘口撮合后以成交均价结算。</div></div>';
     }
 
     if (mode.prediction) {
@@ -696,7 +807,7 @@
       }
       html += '</div>';
     } else {
-      html += '<div class="card span2"><div class="card-title">预测</div><div class="muted small">极简模式已隐藏预测功能。</div></div>';
+      html += '<div class="card span2"><div class="card-title">预测</div><div class="muted small">当前模式已隐藏预测功能。本地 12 模型预测可在「拟真模式」世界或 AI 实验室中使用。</div></div>';
     }
     html += '</div>';
     return html;
@@ -732,7 +843,7 @@
 
     // 预估金额与费用
     let estQty = 0, estPrice = s.price, estValue = 0, estFee = 0;
-    if (w.mode === 'minimal') {
+    if (mode.byAmount) {
       const amt = Math.max(0, Number(UI.state.amount) || 0);
       estQty = s.price > 0 ? Math.floor(amt / s.price) : 0;
       estValue = estQty * s.price;
@@ -764,7 +875,7 @@
 
     // 盘口
     const book = mode.orderbook ? MS.OrderBook.buildBook(w, s) : null;
-    let bookHtml = '<div class="card"><div class="card-title">' + (book ? '五档盘口' : '行情摘要') + ' <small>' + (book ? '确定性盘口 · 每手 ' + lot + ' 股 · 点击价格可填入限价' : '极简模式隐藏盘口') + '</small></div>';
+    let bookHtml = '<div class="card"><div class="card-title">' + (book ? '五档盘口' : '行情摘要') + ' <small>' + (book ? '确定性盘口 · 每手 ' + lot + ' 股 · 点击价格可填入限价' : '当前模式隐藏盘口') + '</small></div>';
     if (book) {
       const maxQ = Math.max(book.bids[4].qty, book.asks[4].qty);
       const lvl = function (sd, lv, i) {
@@ -777,7 +888,7 @@
         '<div class="book-col bids">' + book.bids.map(function (lv, i) { return lvl('bid', lv, i); }).join('') + '</div>' +
         '<div class="tiny muted mt8" style="line-height:1.7">市价单按五档逐档撮合，超出五档部分按末档价加冲击' + (mode.domainRules ? '；拟真模式含滑点与市场冲击' : '') + '。当前价差与深度为确定性模拟盘口。</div>';
     } else {
-      bookHtml += '<div class="muted small" style="line-height:1.9">昨收 ' + (s.prevClose || s.initialPrice).toFixed(2) + '<br>现价 ' + s.price.toFixed(2) + '<br>涨跌 ' + (c.abs >= 0 ? '+' : '') + c.abs.toFixed(2) + '（' + U.fmtPct(c.pct) + '）<br>波动率 ' + ((s.vol || 0) * 100).toFixed(0) + '%<br>极简模式按金额市价成交，不展示盘口与委托类型。</div>';
+      bookHtml += '<div class="muted small" style="line-height:1.9">昨收 ' + (s.prevClose || s.initialPrice).toFixed(2) + '<br>现价 ' + s.price.toFixed(2) + '<br>涨跌 ' + (c.abs >= 0 ? '+' : '') + c.abs.toFixed(2) + '（' + U.fmtPct(c.pct) + '）<br>波动率 ' + ((s.vol || 0) * 100).toFixed(0) + '%<br>当前模式按金额市价成交，不展示盘口与委托类型。</div>';
     }
     bookHtml += '</div>';
 
@@ -797,13 +908,13 @@
       '</div></div>' +
       '<div class="pos-mini">' + posMini + '</div>';
 
-    if (w.mode === 'minimal') {
+    if (mode.byAmount) {
       html += '<div class="row mt12"><div class="field" style="flex:1"><label>金额（' + esc(rules.market.symbol) + '）</label><input class="input" type="number" min="0" step="1" placeholder="例如 5000" data-input="trade-amount" value="' + esc(UI.state.amount) + '"></div></div>' +
         '<div class="row mt8"><span class="tiny muted">快捷：</span>' + [[1000, '1千'], [5000, '5千'], [10000, '1万'], [50000, '5万']].map(function (x) { return '<button class="chip" data-act="trade-amount-set" data-amount="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
         '<button class="chip" data-act="trade-amount-set" data-amount="all">全部现金</button></div>' +
         '<div class="trade-est"><div class="te"><div class="k">预估成交股数</div><div class="v">' + U.fmtNum(estQty, 0) + ' 股</div></div><div class="te"><div class="k">预估金额</div><div class="v">' + money(estValue, w) + '</div></div><div class="te"><div class="k">预估手续费（0.03%）</div><div class="v">' + money(estFee, w) + '</div></div></div>' +
         '<div class="row mt12"><button class="btn buy" style="flex:1" data-act="trade-submit" data-side="buy">按金额买入</button><button class="btn sell" style="flex:1" data-act="trade-submit" data-side="sell">按金额卖出</button></div>' +
-        '<div class="tiny muted mt8">极简模式：按金额市价成交，系统自动取整为整数股；隐藏复杂委托与盘口。</div>';
+        '<div class="tiny muted mt8">' + (mode.singlePage ? '极简单页' : '标准模式（原极简玩法）') + '：按金额市价成交，系统自动取整为整数股；隐藏复杂委托与盘口。</div>';
     } else {
       html += '<div class="row mt12"><div class="seg"><button class="' + (side === 'buy' ? 'active' : '') + '" data-act="trade-side" data-side="buy">买入</button><button class="' + (side === 'sell' ? 'active' : '') + '" data-act="trade-side" data-side="sell">卖出</button></div>' +
         '<div class="seg">' + (mode.limit ? '<button class="' + (type === 'market' ? 'active' : '') + '" data-act="trade-type" data-type="market">市价委托</button><button class="' + (type === 'limit' ? 'active' : '') + '" data-act="trade-type" data-type="limit">限价委托</button>' : '<button class="active">仅市价委托</button>') + '</div></div>' +
@@ -891,13 +1002,14 @@
     } else {
       parts.push('T+0', '无涨跌停', '佣金 ' + ((f.commission || 0.0003) * 10000).toFixed(0) + '‱（最低 ' + (f.minCommission || 1) + '）', '卖出 SEC 费 ' + ((f.secFeeSell || 0.0000278) * 100).toFixed(4) + '%');
     }
+    if (mode && mode.feeSimplified) parts.push('简化费率 0.03% · 按金额市价成交');
     if (mode && mode.domainRules) parts.push('含交易时段 / 集合竞价 / 跨日撤单 / 滑点与冲击');
     return parts.join(' · ');
   }
 
   /* ============ 视图渲染 / 刷新 / 顶栏与侧边栏 ============ */
   const PAGE_FN = { home: 'renderHome', market: 'renderMarket', detail: 'renderDetail', trade: 'renderTrade', overview: 'renderOverview',
-    lab: 'renderLab', arena: 'renderArena', worlds: 'renderWorlds', tasks: 'renderTasks', settings: 'renderSettings' };
+    lab: 'renderLab', arena: 'renderArena', worlds: 'renderWorlds', tasks: 'renderTasks', settings: 'renderSettings', tools: 'renderTools' };
 
   /* 轻量 DOM morph：自动刷新时原地更新节点，不重建 DOM，保留滚动位置、焦点与输入状态 */
   function morphAttrs(a, b, skip) {
@@ -1023,12 +1135,37 @@
     if (pEl) { pEl.textContent = (pct >= 0 ? '+' : '') + U.fmtPct(pct); pEl.className = 'p ' + (pct >= 0 ? 'up' : 'down'); }
     const dayEl = document.getElementById('sb-world-day');
     if (dayEl) dayEl.textContent = 'D' + (Math.floor(w.tick / MS.TICKS_PER_DAY) + 1) + ' · ' + MS.Clock.fmtClock(w.tick, w).split(' ')[1];
+    updateTicker(appObj);
   };
+
+  /* 常驻市场动态条：仅标准 / 拟真显示；极简单页不显示 */
+  function updateTicker(appObj) {
+    const bar = document.getElementById('live-ticker'); if (!bar) return;
+    const w = appObj.world;
+    const show = !!(w && !appObj.gate && MS.Data.modeOf(w).ticker);
+    if (bar.hidden === show) bar.hidden = !show;
+    if (!show) return;
+    const news = w.news || [];
+    const body = document.getElementById('live-ticker-body');
+    const cnt = document.getElementById('live-ticker-count');
+    if (body) {
+      if (news.length) {
+        const top = news.slice(0, 2).map(function (n) {
+          const dir = n.impact > 0.005 ? 'up' : n.impact < -0.005 ? 'down' : 'muted';
+          return '<span class="tk-tag">' + esc((MS.Events.TYPE_LABEL && MS.Events.TYPE_LABEL[n.type]) || '事件') + '</span><span class="tk-ttl">' + esc(n.title || '') + '</span><span class="' + dir + '">' + U.fmtPct((n.impact || 0) * 10, 1) + '</span><span class="tk-time">' + esc(n.clock || '') + '</span>';
+        }).join('<span class="tk-sep">｜</span>');
+        if (body.dataset.sig !== news[0].id + '|' + news.length) { body.innerHTML = top; body.dataset.sig = news[0].id + '|' + news.length; }
+      } else if (body.dataset.sig !== 'empty') { body.innerHTML = '<span class="tk-ttl muted">暂无市场动态，随时间推进会不断出现新闻与事件</span>'; body.dataset.sig = 'empty'; }
+    }
+    if (cnt) cnt.textContent = news.length ? '进行中 ' + w.events.length + ' · 共 ' + news.length + ' 条' : '';
+  }
+  UI.updateTicker = updateTicker;
 
   /* 顶栏、速度按钮、导航激活态、侧边栏世界卡 */
   UI.updateChrome = function (appObj) {
     const w = appObj.world;
     document.body.classList.toggle('gate', !!appObj.gate);
+    document.body.classList.toggle('mode-mini', !!(w && MS.Data.modeOf(w).singlePage));
     const tab = appObj.gate ? 'worlds' : (appObj.tab || 'home');
     const titleEl = document.getElementById('tb-title');
     if (titleEl) titleEl.textContent = w ? w.name : '久留美模拟器';
@@ -1053,6 +1190,7 @@
     const st = document.getElementById('sb-save-text');
     if (st) st.textContent = '自动存档 10s · ' + (appObj.lastSaveAt ? ('上次 ' + new Date(appObj.lastSaveAt).toTimeString().slice(0, 8)) : '等待首次保存');
     UI.updateTopbar(appObj);
+    updateTicker(appObj);
   };
 
   UI.loadAppearance = loadAppearance;

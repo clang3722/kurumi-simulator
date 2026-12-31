@@ -2,7 +2,7 @@
 'use strict';
 const path = require('path');
 const MS = require('../js/util.js');
-['rng', 'data', 'clock', 'agents', 'events', 'orderbook', 'world', 'meta', 'play', 'guide', 'trade', 'predict', 'engine', 'realdata', 'ai', 'store'].forEach(function (m) {
+['rng', 'data', 'clock', 'agents', 'events', 'orderbook', 'world', 'meta', 'play', 'guide', 'trade', 'predict', 'tools', 'engine', 'realdata', 'ai', 'store'].forEach(function (m) {
   require(path.join(__dirname, '../js', m + '.js'));
 });
 
@@ -60,7 +60,10 @@ section('数据 / 市场制度');
   eq(MS.Data.tencentCode(MS.Data.universe('HK')[0]), 'hk00700', '腾讯代码 港股 hk');
   eq(MS.Data.tencentCode(MS.Data.universe('US')[0]), 'usAAPL', '腾讯代码 美股 us');
   eq(Object.keys(MS.MODES).length, 3, '三种模式');
-  ok(MS.MODES.realistic.domainRules && !MS.MODES.standard.domainRules, '拟真模式才有市场制度');
+  ok(MS.MODES.realistic.domainRules && !MS.MODES.standard.domainRules && !MS.MODES.minimal.domainRules, '拟真模式才有市场制度');
+  ok(MS.MODES.minimal.singlePage && MS.MODES.minimal.byAmount && MS.MODES.minimal.feeSimplified && !MS.MODES.minimal.ticker, '极简：单页按金额、简化费率、不显示常驻新闻条');
+  ok(MS.MODES.standard.byAmount && MS.MODES.standard.feeSimplified && !MS.MODES.standard.singlePage && MS.MODES.standard.ticker && !MS.MODES.standard.orderbook && !MS.MODES.standard.limit, '标准：原极简玩法、非单页、显示常驻新闻条');
+  ok(MS.MODES.realistic.ticker && MS.MODES.realistic.orderbook && MS.MODES.realistic.limit && !MS.MODES.realistic.byAmount && !MS.MODES.realistic.feeSimplified, '拟真：完整盘口与费率、显示常驻新闻条');
   ok(MS.MARKETS.CN.t1 && !MS.MARKETS.US.t1 && MS.MARKETS.CN.limitPct === 0.1 && MS.MARKETS.HK.limitPct === null, '三市场制度区分');
   eq(MS.SPEEDS.length, 9, '9 档速度 1x-256x');
   eq(MS.SPEEDS[8], 256, '最高 256x');
@@ -221,23 +224,26 @@ section('订单簿与盘口撮合');
 section('交易引擎：手续费与三市场制度');
 (function () {
   // 手续费
-  const wCN = makeWorld({ seed: 1, market: 'CN', mode: 'standard', agentCount: 5 });
+  const wCN = makeWorld({ seed: 1, market: 'CN', mode: 'realistic', agentCount: 5 });
   const stockCN = wCN.stocks[0];
   near(MS.Trade.calcFee(wCN, stockCN, 'buy', 10000), 5 + 0.1, 0.011, 'A股买入：佣金最低 5 + 过户费');
   near(MS.Trade.calcFee(wCN, stockCN, 'sell', 10000), 5 + 0.1 + 5, 0.011, 'A股卖出：+ 印花税 0.05%');
-  const wHK = makeWorld({ seed: 1, market: 'HK', mode: 'standard', agentCount: 5 });
+  const wHK = makeWorld({ seed: 1, market: 'HK', mode: 'realistic', agentCount: 5 });
   near(MS.Trade.calcFee(wHK, wHK.stocks[0], 'buy', 10000), 3 + 10 + 0.565, 0.011, '港股：佣金最低 3 + 双边印花税/征费');
   near(MS.Trade.calcFee(wHK, wHK.stocks[0], 'sell', 10000), 3 + 10 + 0.565, 0.011, '港股卖出同费率');
-  const wUS = makeWorld({ seed: 1, market: 'US', mode: 'standard', agentCount: 5 });
+  const wUS = makeWorld({ seed: 1, market: 'US', mode: 'realistic', agentCount: 5 });
   near(MS.Trade.calcFee(wUS, wUS.stocks[0], 'buy', 10000), 3, 0.011, '美股买入：佣金最低 1 元起（此处 3 元）');
   near(MS.Trade.calcFee(wUS, wUS.stocks[0], 'sell', 10000), 3 + 0.278, 0.011, '美股卖出：+ SEC 费');
   const wMin = makeWorld({ seed: 1, mode: 'minimal', agentCount: 5 });
   near(MS.Trade.calcFee(wMin, wMin.stocks[0], 'buy', 10000), 3, 0.011, '极简模式简化费率 0.03%');
+  const wStd = makeWorld({ seed: 1, mode: 'standard', agentCount: 5 });
+  near(MS.Trade.calcFee(wStd, wStd.stocks[0], 'buy', 10000), 3, 0.011, '标准模式简化费率 0.03%');
 })();
 
-section('交易：标准模式市价 / 限价 / 撤单');
+section('交易：拟真模式市价 / 限价 / 撤单（港股无 T+1）');
 (function () {
-  const w = makeWorld({ seed: 42, agentCount: 10, initialCapital: 200000 });
+  const w = makeWorld({ seed: 42, market: 'HK', mode: 'realistic', agentCount: 10, initialCapital: 200000 });
+  w.tick = 100; // 交易时段
   const te = new MS.Trade.TradingEngine(w);
   // 选一只低价股
   const s = w.stocks.slice().sort(function (a, b) { return a.price - b.price; })[0];
@@ -255,7 +261,7 @@ section('交易：标准模式市价 / 限价 / 撤单');
   ok(rB.fee > 0, '买入收手续费');
   eq(w.stats.trades, 1, '交易计数 +1');
   eq(w.player.trades.length, 1, '成交记录写入');
-  eq(te.sellable(s), 1000, '标准模式 T+1 不生效（可卖 1000）');
+  eq(te.sellable(s), 1000, '港股拟真无 T+1（可卖 1000）');
   // 卖出 400 股
   const cash1 = w.player.cash;
   const rS = te.placeOrder({ symbol: s.symbol, side: 'sell', type: 'market', qty: 400 });
@@ -298,18 +304,26 @@ section('交易：标准模式市价 / 限价 / 撤单');
   const qtyBefore = w.player.positions[s.symbol].qty;
   const rL3 = te.placeOrder({ symbol: s.symbol, side: 'sell', type: 'limit', qty: 100, limitPrice: U.roundTo(book3.asks[0].price * 1.05, 0.01) });
   ok(rL3.ok && rL3.pending, '高价限价卖单进入挂单', rL3.error);
-  near(te.sellable(s), (w.player.positions[s.symbol].tbqty || 0) + 0, 1e9, '占位');
   eq(te.sellable(s), qtyBefore - 100, '挂卖单后冻结股份，可卖数量减少 100');
   const c3 = te.cancelOrder(rL3.order.id);
   ok(c3.ok && te.sellable(s) === qtyBefore, '撤卖单后股份解冻');
-  // 限价单在非拟真模式可随时挂单
+  // 非拟真模式不支持限价单（标准 / 极简）
   const wNoT = makeWorld({ seed: 43, mode: 'standard', agentCount: 5 });
   const te2 = new MS.Trade.TradingEngine(wNoT);
   const s2 = wNoT.stocks[0];
-  ok(te2.placeOrder({ symbol: s2.symbol, side: 'buy', type: 'limit', qty: 100, limitPrice: U.roundTo(s2.price * 0.9, 0.01) }).ok, '标准模式无时间限制可挂限价单');
+  const rStdLim = te2.placeOrder({ symbol: s2.symbol, side: 'buy', type: 'limit', qty: 100, limitPrice: U.roundTo(s2.price * 0.9, 0.01) });
+  ok(!rStdLim.ok && /市价/.test(rStdLim.error), '标准模式不支持限价单', rStdLim.error);
+  // 拟真模式非交易时段仍可挂限价单
+  const wReal = makeWorld({ seed: 44, mode: 'realistic', agentCount: 5 });
+  wReal.tick = 20;
+  const te3 = new MS.Trade.TradingEngine(wReal);
+  const s3 = wReal.stocks.slice().sort(function (a, b) { return a.price - b.price; })[0];
+  const lpFar = U.roundTo(Math.max(s3.limitDown + 0.02, s3.price * 0.7), 0.01);
+  const rRealPend = te3.placeOrder({ symbol: s3.symbol, side: 'buy', type: 'limit', qty: 100, limitPrice: lpFar });
+  ok(rRealPend.ok && rRealPend.pending, '拟真模式非交易时段可挂限价单', rRealPend.error);
 })();
 
-section('交易：极简模式按金额买卖');
+section('交易：极简 / 标准模式按金额买卖');
 (function () {
   const w = makeWorld({ seed: 7, mode: 'minimal', agentCount: 5, initialCapital: 100000 });
   const te = new MS.Trade.TradingEngine(w);
@@ -327,6 +341,22 @@ section('交易：极简模式按金额买卖');
   const r4 = te.placeOrder({ symbol: s.symbol, side: 'buy', type: 'limit', qty: 10, limitPrice: s.price });
   ok(!r4.ok, '极简模式不支持限价单', r4.error);
   ok(MS.MODES.minimal && !MS.MODES.minimal.orderbook && !MS.MODES.minimal.prediction, '极简模式隐藏盘口与预测');
+  // 标准模式（原极简玩法）
+  const wS = makeWorld({ seed: 8, mode: 'standard', agentCount: 5, initialCapital: 100000 });
+  const teS = new MS.Trade.TradingEngine(wS);
+  const sS = wS.stocks.slice().sort(function (a, b) { return a.price - b.price; })[0];
+  const rS = teS.placeByAmount(sS.symbol, 'buy', 5000);
+  ok(rS.ok && rS.filled, '标准模式按金额买入成功', rS.error);
+  near(rS.fee, Math.round(rS.value * 0.0003 * 100) / 100, 0.011, '标准模式手续费 0.03%');
+  const rS2 = teS.placeOrder({ symbol: sS.symbol, side: 'buy', type: 'limit', qty: 10, limitPrice: sS.price });
+  ok(!rS2.ok, '标准模式不支持限价单', rS2.error);
+  const rS3 = teS.placeByAmount(sS.symbol, 'sell', 100000);
+  ok(rS3.ok && rS3.filled, '标准模式按金额卖出成功', rS3.error);
+  // 拟真模式不走按金额入口
+  const wR = makeWorld({ seed: 9, mode: 'realistic', agentCount: 5 });
+  const teR = new MS.Trade.TradingEngine(wR);
+  const rR = teR.placeByAmount(wR.stocks[0].symbol, 'buy', 5000);
+  ok(!rR.ok && /市价/.test(rR.error), '拟真模式拒绝按金额入口', rR.error);
 })();
 
 section('交易：极致拟真模式（时段 / T+1 / 涨跌停 / 停牌 / 集合竞价 / 自动撤单 / 市场冲击）');
@@ -973,6 +1003,136 @@ section('性能基准');
   const t1 = Date.now();
   for (let i = 0; i < 60; i++) em.step();
   console.log('  [perf] 120 Agent / 55 股：60 tick 耗时 ' + (Date.now() - t1) + ' ms');
+})();
+
+/* ================= 18. 市场百科 / 扩展指标 / 风险统计 / 小工具 ================= */
+section('市场百科：术语 / 扩展指标 / 风险统计 / 小工具');
+(function () {
+  const T = MS.Tools;
+  ok(!!T, 'MS.Tools 存在');
+  ok(Array.isArray(T.TERM_CATS) && T.TERM_CATS.length >= 7, '术语分类 >= 7');
+  ok(Array.isArray(T.TERMS) && T.TERMS.length >= 60, '术语条数 >= 60（实际 ' + (T.TERMS && T.TERMS.length) + '）');
+  ok(T.TERMS.every(function (it) { return it.t && it.d && it.cat && T.TERM_CATS.indexOf(it.cat) >= 0; }), '术语字段完整且分类合法');
+  ok(new Set(T.TERMS.map(function (it) { return it.t; })).size === T.TERMS.length, '术语不重复');
+
+  const w = makeWorld({ seed: 202, mode: 'realistic', agentCount: 8 });
+  const s = w.stocks[0];
+  const bars = s.history || [];
+  ok(bars.length >= 15, '样本 K 线 >= 15');
+  const ex = T.extraIndicators(bars);
+  ok(ex.ok, '扩展指标计算成功');
+  ok(isFinite(ex.kdj.k) && isFinite(ex.kdj.d) && isFinite(ex.kdj.j), 'KDJ 有效');
+  ok(ex.atr14 > 0 && ex.atrPct >= 0, 'ATR 有效');
+  ok(isFinite(ex.obv) && isFinite(ex.cci14) && isFinite(ex.wr14), 'OBV / CCI / WR 有效');
+  ok(isFinite(ex.bias6) && isFinite(ex.bias12), 'BIAS 有效');
+  ok(isFinite(ex.dmi.pdi) && isFinite(ex.dmi.mdi) && isFinite(ex.dmi.adx), 'DMI / ADX 有效');
+  ok(ex.vwap > 0 && ex.volRatio >= 0, 'VWAP / 量比 有效');
+  ok(isFinite(ex.ma.ma5) && isFinite(ex.ma.ma20), 'MA 有效');
+  ok(ex.wr14 >= 0 && ex.wr14 <= 100, 'WR 落在 0~100');
+  ok(T.extraIndicators([]).ok === false, '空样本返回失败');
+
+  const closes = bars.map(function (b) { return b.c; });
+  const rs = T.riskStats(closes, { periodsPerYear: 252, rf: 0.02 });
+  ok(rs && rs.samples === closes.length - 1, '风险统计样本数正确');
+  ok(rs.maxDrawdown >= 0 && rs.maxDrawdown <= 1, '最大回撤在 0~1');
+  ok(rs.winRate >= 0 && rs.winRate <= 1, '上涨周期占比在 0~1');
+  ok(isFinite(rs.sharpe) && isFinite(rs.sortino) && isFinite(rs.calmar), '夏普 / 索提诺 / 卡玛有效');
+  ok(rs.var95 <= 0.05 && rs.cvar95 <= rs.var95 + 1e-9, 'VaR / CVaR 尾部关系合理');
+  ok(T.riskStats(closes.slice(0, 5)) === null, '样本不足返回 null');
+
+  const ps = T.positionSize({ capital: 100000, riskPct: 2, entry: 10, stop: 9 });
+  ok(ps.ok && ps.qty === 2000 && Math.abs(ps.actualRisk - 2000) < 1e-9, '仓位计算：10 万 2% 止损 1 元 → 2000 股');
+  ok(!T.positionSize({ capital: 100000, riskPct: 2, entry: 10, stop: 11 }).ok, '止损价高于入场价被拒');
+  const psCap = T.positionSize({ capital: 1000, riskPct: 50, entry: 100, stop: 99.9 });
+  ok(psCap.ok && psCap.capped && psCap.qty === 10, '仓位按可买上限截断');
+
+  const be = T.breakEvenPrice({ buyPrice: 10, buyFeeRate: 0.0003, sellFeeRate: 0.0013 });
+  ok(be.ok && be.breakEven > 10 && be.breakEven < 10.02, '盈亏平衡价略高于买入价');
+  near(be.breakEven, 10 * 1.0003 / 0.9987, 1e-6, '盈亏平衡价公式正确');
+  ok(!T.breakEvenPrice({ buyPrice: 0 }).ok, '买入价 0 被拒');
+
+  const cp = T.compound({ principal: 100000, rate: 0.08, periods: 10 });
+  ok(cp.ok && cp.final > 200000 && Math.abs(cp.multiple - Math.pow(1.08, 10)) < 1e-9, '复利计算正确');
+
+  const dc = T.dca(closes, 1000, 5);
+  ok(dc.ok && dc.buys >= 2 && dc.invested === dc.buys * 1000, '定投期数与投入正确');
+  ok(isFinite(dc.ret) && isFinite(dc.holdRet) && dc.avgCost > 0, '定投收益 / 均价有效');
+
+  const gp = T.gridPlan({ lower: 8, upper: 12, grids: 4, capital: 10000 });
+  ok(gp.ok && gp.levels.length === 5 && Math.abs(gp.step - 1) < 1e-9 && Math.abs(gp.perGrid - 2500) < 1e-9, '网格间距与每格资金正确');
+  ok(gp.totalCost <= 10000 && Math.abs(gp.leftover - (10000 - gp.totalCost)) < 1e-9, '网格占用与剩余资金自洽');
+  ok(!T.gridPlan({ lower: 12, upper: 8, grids: 4, capital: 10000 }).ok, '网格区间倒置被拒');
+
+  const kl = T.kelly({ winProb: 0.55, payoff: 1.5 });
+  ok(kl.ok && kl.positive && Math.abs(kl.full - (1.5 * 0.55 - 0.45) / 1.5) < 1e-9 && Math.abs(kl.half - kl.full / 2) < 1e-9, '凯利公式正确');
+  ok(T.kelly({ winProb: 0.3, payoff: 1 }).full === 0, '负期望凯利比例为 0');
+
+  const val = T.valuation(w, s);
+  ok(val && val.price === s.price && val.marketCap === s.price * s.shares && isFinite(val.deviation), '估值参考字段自洽');
+})();
+
+/* ================= 19. 随机事件池扩充 ================= */
+section('随机事件：本地模板与生成');
+(function () {
+  const E = MS.Events;
+  const labels = Object.keys(E.TYPE_LABEL || {});
+  ok(labels.length >= 25, '事件类型标签 >= 25（实际 ' + labels.length + '）');
+  const w = makeWorld({ seed: 303, mode: 'realistic', agentCount: 6 });
+  const rng = new MS.RNG(909);
+  const startNews = w.news.length;
+  let count = 0, generated = 0;
+  const seenTypes = {}, seenScopes = {};
+  for (let i = 0; i < 600 && count < 40; i++) {
+    w.tick = i;
+    // 清空旧事件便于持续生成
+    if (w.events.length > 8) w.events.length = 0;
+    const r0 = w.news.length;
+    const ev = E.maybeGenerate(w, rng);
+    if (ev) {
+      count++; seenTypes[ev.type] = 1; seenScopes[ev.scope] = 1;
+      ok(!!ev.title && isFinite(ev.impact) && ev.impact >= -0.08 && ev.impact <= 0.08, '生成事件字段合法');
+    }
+    generated += w.news.length - r0;
+  }
+  ok(count >= 3, '600 tick 内生成多条随机事件（实际 ' + count + '）');
+  ok(generated >= count, '事件写入 news');
+  ok(w.news.length > startNews, '新闻列表增长');
+  ok(Object.keys(seenTypes).length >= 2, '生成的事件类型多样（' + Object.keys(seenTypes).length + ' 类）');
+  ok(Object.keys(seenScopes).length >= 2, '事件覆盖面包含个股 / 板块 / 宏观中的多类');
+  // 事件队列上限
+  for (let i = 0; i < 30; i++) E.addEvent(w, E.makeEvent(w, { scope: 'macro', type: 'macro', title: '测试' + i, impact: 0.01, remaining: 10 }));
+  ok(w.events.length <= 14, '进行中事件队列不超过 14 条');
+  ok(w.news.length <= 120, '新闻列表不超过 120 条');
+  // fromAI / pushNews 兼容
+  const aiEv = E.fromAI(w, { title: 'AI 测试事件', impact: 0.02, remaining: 30 });
+  ok(!!aiEv && aiEv.type === 'ai' && w.news[0].title === 'AI 测试事件', 'AI 事件兼容入口可用');
+})();
+
+/* ================= 20. 存档镜像（localStorage 同步镜像，APK 防丢档） ================= */
+section('存档镜像：localStorage 同步镜像');
+(function () {
+  // Node 环境无 localStorage，这里注入内存实现验证镜像逻辑
+  const mem = {};
+  global.localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+    setItem: function (k, v) { mem[k] = String(v); },
+    removeItem: function (k) { delete mem[k]; },
+    clear: function () { Object.keys(mem).forEach(function (k) { delete mem[k]; }); },
+  };
+  try {
+    const w = makeWorld({ seed: 404, mode: 'minimal', agentCount: 5 });
+    w.player.cash = 123456;
+    const okSync = MS.Store.mirrorSync(w);
+    ok(okSync === true, 'mirrorSync 写入成功');
+    const m = MS.Store.readMirror(w.id);
+    ok(!!m && m.player.cash === 123456 && m.id === w.id, 'readMirror 读回最新资金');
+    const mSum = MS.Store.readMirror(w.id)._summary;
+    ok(!!mSum && mSum.id === w.id, '镜像带列表摘要');
+    ok(MS.Store.readMirror('不存在') === null, '指定 id 不匹配返回 null');
+    MS.Store.removeMirror ? null : null;
+  } catch (e) {
+    ok(false, '存档镜像测试异常：' + e.message);
+  }
 })();
 
 /* ================= 汇总 ================= */

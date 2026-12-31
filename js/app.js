@@ -63,6 +63,11 @@
 
   app.setTab = function (tab) {
     if (app.gate) tab = 'worlds';
+    // 极简模式：行情 / 交易 / 市场 / 详情全部合并进单页首页
+    else if (app.world && MS.Data.modeOf(app.world).singlePage && (tab === 'market' || tab === 'trade' || tab === 'overview' || tab === 'detail')) {
+      if (tab === 'market' && MS.Guide && MS.Guide.mark) MS.Guide.mark(app.world, 'market');
+      tab = 'home';
+    }
     app.tab = tab;
     if (!app.gate && app.world && MS.Guide && MS.Guide.mark) MS.Guide.mark(app.world, tab);
     document.body.classList.remove('nav-open');
@@ -90,6 +95,11 @@
   };
 
   /* ---------------- 存档 ---------------- */
+  /* 同步写入 localStorage 镜像：供切后台 / 进程被杀前的最后兜底（Android onPause 也会调用） */
+  app.flushSave = function () {
+    if (!app.world) return false;
+    try { return MS.Store.mirrorSync ? MS.Store.mirrorSync(app.world) : false; } catch (e) { return false; }
+  };
   app.saveNow = async function (showToast) {
     if (!app.world) return;
     try {
@@ -342,9 +352,13 @@
     });
 
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', function () { if (document.hidden && app.world) { lastPump = now(); if (!app.workerBusy) app.saveNow(false); } else { lastPump = now(); } });
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden && app.world) { lastPump = now(); app.flushSave(); if (!app.workerBusy) app.saveNow(false); }
+        else { lastPump = now(); }
+      });
       if (typeof window !== 'undefined' && window.addEventListener) {
-        window.addEventListener('pagehide', function () { if (app.world) app.saveNow(false); });
+        window.addEventListener('pagehide', function () { if (app.world) { app.flushSave(); app.saveNow(false); } });
+        window.addEventListener('beforeunload', function () { if (app.world) app.flushSave(); });
       }
     }
   }
